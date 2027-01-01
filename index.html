@@ -142,4 +142,225 @@
 
       <div class="flex flex-wrap gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4">
         <button id="exportJsonBtn" type="button" class="rounded-lg border border-slate-700 px-3 py-2 text-sm hover:bg-slate-800">Exporter JSON</button>
-        <label class="cursor-pointer rounded-lg border border-slate-700 px-3 py-2 text-sm hover:
+        <label class="cursor-pointer rounded-lg border border-slate-700 px-3 py-2 text-sm hover:bg-slate-800">
+          Importer JSON
+          <input id="importJsonInput" type="file" accept="application/json" class="hidden" />
+        </label>
+        <button id="resetDemoBtn" type="button" class="rounded-lg border border-rose-800/70 px-3 py-2 text-sm text-rose-300 hover:bg-rose-950/50">Réinitialiser la démo</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = 'routinetrack_v1';
+    const DAY_LABELS = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
+    let trendChartInstance = null;
+    let deferredInstallPrompt = null;
+
+    const demoData = () => {
+      const today = new Date();
+      const logs = {};
+      const routines = [
+        { id: 'r1', name: 'Lecture 15 min', color: '#6366f1', days: [0,1,2,3,4,5,6] },
+        { id: 'r2', name: 'Préparer sac / affaires', color: '#10b981', days: [1,2,3,4,5] },
+        { id: 'r3', name: 'Mobilité / étirements', color: '#f59e0b', days: [1,3,5,6] }
+      ];
+      for (let i = 0; i < 21; i++) {
+        const d = new Date(today);
+        d.setDate(today.getDate() - i);
+        const key = toDateKey(d);
+        logs[key] = {};
+        routines.forEach((r, idx) => {
+          if (r.days.includes(d.getDay()) && (i + idx) % 3 !== 0) {
+            logs[key][r.id] = true;
+          }
+        });
+      }
+      const curMonth = toMonthKey(today);
+      const monthlyTasks = [
+        { id: 'm1', title: 'Sauvegarde complète PC', mode: 'flexible', day: 1, doneByMonth: { [curMonth]: toDateKey(today) } },
+        { id: 'm2', title: 'Vérifier relevés / budget', mode: 'day', day: 5, doneByMonth: {} }
+      ];
+      return { routines, logs, monthlyTasks };
+    };
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      const initial = demoData();
+      saveState(initial);
+      return initial;
+    }
+
+    function saveState(next = state) {
+      state = next;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function toDateKey(date) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function toMonthKey(date) {
+      return toDateKey(date).slice(0, 7);
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    function initPWA() {
+      try {
+        const svgIcon = (size) => {
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#4f46e5"/><path d="M19 34l9 9 17-20" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+          return 'data:image/svg+xml,' + encodeURIComponent(svg);
+        };
+        const manifest = {
+          name: 'RoutineTrack',
+          short_name: 'RoutineTrack',
+          start_url: './',
+          display: 'standalone',
+          background_color: '#0f172a',
+          theme_color: '#0f172a',
+          icons: [
+            { src: svgIcon(192), sizes: '192x192', type: 'image/svg+xml' },
+            { src: svgIcon(512), sizes: '512x512', type: 'image/svg+xml' }
+          ]
+        };
+        const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+        const url = URL.createObjectURL(blob);
+        document.getElementById('pwaManifestLink').setAttribute('href', url);
+      } catch (e) {}
+
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        document.getElementById('installAppBtn').classList.remove('hidden');
+      });
+
+      document.getElementById('installAppBtn').addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        document.getElementById('installAppBtn').classList.add('hidden');
+      });
+    }
+
+    function initTabs() {
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tab = btn.dataset.tab;
+          document.querySelectorAll('.tab-btn').forEach((b) => {
+            b.classList.toggle('bg-slate-800', b === btn);
+            b.classList.toggle('text-white', b === btn);
+            b.classList.toggle('text-slate-400', b !== btn);
+          });
+          document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+          document.getElementById('tab-' + tab).classList.remove('hidden');
+          if (tab === 'analytics') renderAnalytics();
+        });
+      });
+    }
+
+    function initDayControls() {
+      const picker = document.getElementById('datePicker');
+      picker.value = toDateKey(new Date());
+      picker.addEventListener('change', renderToday);
+      document.getElementById('prevDayBtn').addEventListener('click', () => {
+        const d = new Date(picker.value + 'T12:00:00');
+        d.setDate(d.getDate() - 1);
+        picker.value = toDateKey(d);
+        renderToday();
+      });
+      document.getElementById('nextDayBtn').addEventListener('click', () => {
+        const d = new Date(picker.value + 'T12:00:00');
+        d.setDate(d.getDate() + 1);
+        picker.value = toDateKey(d);
+        renderToday();
+      });
+    }
+
+    function renderToday() {
+      const key = document.getElementById('datePicker').value;
+      const date = new Date(key + 'T12:00:00');
+      const dow = date.getDay();
+      const scheduled = state.routines.filter((r) => r.days.includes(dow));
+      const dayLog = state.logs[key] || {};
+      const doneCount = scheduled.filter((r) => !!dayLog[r.id]).length;
+      const pct = scheduled.length ? Math.round((doneCount / scheduled.length) * 100) : 0;
+
+      document.getElementById('todaySummary').textContent = `${doneCount} / ${scheduled.length} complétées (${pct}%)`;
+      document.getElementById('todayProgressBar').style.width = pct + '%';
+
+      const container = document.getElementById('todayList');
+      if (!scheduled.length) {
+        container.innerHTML = '<div class="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-sm text-slate-400">Aucune routine prévue ce jour-là.</div>';
+        return;
+      }
+
+      container.innerHTML = scheduled.map((r) => {
+        const checked = !!dayLog[r.id];
+        return `
+          <label class="flex cursor-pointer items-center justify-between rounded-2xl border border-slate-800 bg-slate-900 p-4 hover:border-slate-700">
+            <div class="flex items-center gap-3">
+              <span class="h-3.5 w-3.5 rounded-full" style="background:${r.color}"></span>
+              <span class="font-medium ${checked ? 'line-through text-slate-400' : ''}">${escapeHtml(r.name)}</span>
+            </div>
+            <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleRoutine('${key}','${r.id}')" class="h-6 w-6 accent-emerald-500" />
+          </label>
+        `;
+      }).join('');
+    }
+
+    window.toggleRoutine = (dateKey, routineId) => {
+      state.logs[dateKey] = state.logs[dateKey] || {};
+      state.logs[dateKey][routineId] = !state.logs[dateKey][routineId];
+      saveState();
+      renderToday();
+    };
+
+    function initMonthlyControls() {
+      const picker = document.getElementById('monthPicker');
+      picker.value = toMonthKey(new Date());
+      picker.addEventListener('change', renderMonthly);
+
+      const mode = document.getElementById('monthlyMode');
+      const dayInput = document.getElementById('monthlyDay');
+      mode.addEventListener('change', () => dayInput.classList.toggle('hidden', mode.value !== 'day'));
+
+      document.getElementById('monthlyForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = document.getElementById('monthlyTitle').value.trim();
+        if (!title) return;
+        state.monthlyTasks.push({
+          id: 'm_' + Date.now(),
+          title,
+          mode: mode.value,
+          day: Number(dayInput.value) || 1,
+          doneByMonth: {}
+        });
+        saveState();
+        e.target.reset();
+        dayInput.classList.add('hidden');
+        renderMonthly();
+        showToast('Tâche mensuelle ajoutée');
+      });
+    }
+
+    function renderMonthly() {
+      const monthKey = document.getElementById('monthPicker').value;
+      const tasks = state.monthlyTasks;
+      const done = tasks.filter((t) => !!t.doneByMonth[monthKey]).length;
+      document.getElementById('monthlySummary').textContent = `${done} / ${tasks.length} réalisées`;
