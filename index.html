@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="RoutineTrack" />
-  <link id="pwaManifestLink" rel="manifest" href="" />
+  <link rel="manifest" href="manifest.json" />
   <!-- Police Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -332,33 +332,14 @@
     }
 
     /**
-     * Initialisation PWA sécurisée (manifeste Blob + beforeinstallprompt).
+     * Initialisation PWA avec manifest.json et sw.js dédiés.
      */
     function initPWA() {
-      try {
-        const iconSvg = (size) => {
-          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#6366f1"/><stop offset="100%" stop-color="#9333ea"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="url(#g)"/><path d="M18 34l9 9 19-21" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-          return 'data:image/svg+xml,' + encodeURIComponent(svg);
-        };
-        const manifest = {
-          name: 'RoutineTrack',
-          short_name: 'RoutineTrack',
-          start_url: './',
-          display: 'standalone',
-          background_color: '#0f172a',
-          theme_color: '#0f172a',
-          icons: [
-            { src: iconSvg(192), sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
-            { src: iconSvg(512), sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
-          ]
-        };
-        if (manifestObjectUrl) URL.revokeObjectURL(manifestObjectUrl);
-        const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
-        manifestObjectUrl = URL.createObjectURL(blob);
-        const link = document.getElementById('pwaManifestLink');
-        if (link) link.setAttribute('href', manifestObjectUrl);
-      } catch (err) {
-        // Ignoré si l'environnement bloque Blob URL
+      // Enregistrement du Service Worker
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {
+          // Ignoré si l'enregistrement échoue en contexte local
+        });
       }
 
       window.addEventListener('beforeinstallprompt', (e) => {
